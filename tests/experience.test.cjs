@@ -1,0 +1,140 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = process.argv[2] || path.join(__dirname, '..');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const scriptFile = html.match(/<script src="\.\/(entry-[a-f0-9]+\.js)"/)[1];
+const source = fs.readFileSync(path.join(root, scriptFile), 'utf8');
+
+function harness(storage = new Map()) {
+  const elements = new Map();
+  const element = key => {
+    if (!elements.has(key)) elements.set(key, {
+      innerHTML: '', textContent: '', open: false, hidden: false, checked: false,
+      showModal() { this.open = true; }, close() { this.open = false; },
+      querySelectorAll() { return []; }, addEventListener() {},
+    });
+    return elements.get(key);
+  };
+  const context = vm.createContext({
+    window: { scrollTo() {} }, console, setTimeout: () => 1, clearTimeout() {},
+    document: { getElementById: element, querySelector: element, addEventListener() {} },
+    sessionStorage: {
+      getItem: key => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key),
+    },
+  });
+  // In-process model test: do not start the arrival/declaration UI or contact the website.
+  const last = 'S.world.arrival()';
+  assert.equal(source.split(last).length, 2);
+  vm.runInContext(source.replace(last, `S.regression = {
+    action, advance, flow, link, people, sample, input, saveScratch,
+    resume, render, validAnswers, profileComplete, clearScratch,
+    get draft() { return draft; }, get view() { return view; }
+  }`), context);
+  return { app: context.window.SincereMatch.regression, storage, element };
+}
+
+test('GitHub Pages uses relative assets and no data submission', () => {
+  assert.match(html, /免费体验 · 暂未开放真人匹配/);
+  assert.match(html, /connect-src 'none'; form-action 'none'/);
+  for (const asset of [scriptFile, 'lake.webp', 'portraits.webp', 'seasons.webp', 'stories.webp']) {
+    assert(fs.statSync(path.join(root, asset)).size > 0, asset);
+  }
+});
+
+test('custom answer selection survives reload, empty and filled', () => {
+  const { app, storage } = harness();
+  const custom = { name: 'custom-goal', value: '', disabled: false };
+  const select = { name: 'goal', tagName: 'SELECT', value: '其他', nextElementSibling: custom };
+  app.input(select);
+  app.input(custom);
+  app.input({ name: 'name', value: '回归虚构昵称' });
+  app.saveScratch();
+  const fresh = harness(storage);
+  fresh.app.resume();
+  assert.equal(fresh.app.draft.goal, '其他');
+  assert.equal(fresh.app.draft.name, '回归虚构昵称');
+  custom.value = '先通过共同兴趣了解';
+  fresh.app.input(custom);
+  fresh.app.saveScratch();
+  const later = harness(storage);
+  later.app.resume();
+  assert.equal(later.app.draft.goal, '先通过共同兴趣了解');
+  later.app.clearScratch();
+  assert.equal(storage.size, 0);
+});
+
+test('opening and leaving the fictional mailbox preserves the original draft', () => {
+  const { app, element, storage } = harness();
+  app.input({ name: 'name', value: '来信回归昵称' });
+  app.saveScratch();
+  const before = [...storage.entries()];
+  app.action('demo');
+  assert.match(element('sheetBody').innerHTML, /人物、照片和微信号均为虚构/);
+  app.action('begin');
+  assert.match(element('sheetBody').innerHTML, /接受了你的邀请/);
+  assert.match(element('sheetBody').innerHTML, /婉拒了你的邀请/);
+  app.action('resumeDraft');
+  assert.equal(app.view, 'edit');
+  assert.equal(app.draft.name, '来信回归昵称');
+  assert.deepEqual([...storage.entries()], before);
+});
+
+test('example contact appears only after staged consent; rejection stays closed', () => {
+  const { app, element } = harness();
+  app.action('begin');
+  const [yes, no] = app.people;
+  const rendered = p => {
+    app.flow(p);
+    return element('sheetBody').innerHTML;
+  };
+  assert.equal(app.link(no).step, 9);
+  assert.doesNotMatch(rendered(no), /JH·示例|确认申请交换微信/);
+  assert.equal(app.link(yes).step, 2);
+  assert.doesNotMatch(rendered(yes), /南风 · 虚构照片|JH·示例/);
+  app.advance(yes, 'agree');
+  assert.equal(app.link(yes).step, 2, 'contact must not open before photo consent');
+  app.advance(yes, 'photo');
+  assert.equal(app.link(yes).step, 3);
+  assert.doesNotMatch(rendered(yes), /南风 · 虚构照片|JH·示例/);
+  app.advance(yes, 'allow');
+  assert.match(rendered(yes), /南风 · 虚构照片/);
+  assert.doesNotMatch(rendered(yes), /JH·示例/);
+  app.advance(yes, 'interested');
+  app.advance(yes, 'like');
+  app.advance(yes, 'wechat');
+  assert.equal(app.link(yes).step, 6);
+  assert.doesNotMatch(rendered(yes), /JH·示例/);
+  app.advance(yes, 'agree');
+  assert.equal(app.link(yes).step, 8);
+  assert.match(rendered(yes), /虚构号码，无法添加/);
+  assert.doesNotMatch(rendered(yes), /支付 ¥/);
+});
+
+test('declining a photo or contact never opens the corresponding display', () => {
+  for (const phase of ['photo', 'wechat']) {
+    const { app, element } = harness();
+    app.action('begin');
+    const [p] = app.people;
+    app.advance(p, 'photo');
+    if (phase === 'wechat') for (const act of ['allow', 'interested', 'like', 'wechat']) app.advance(p, act);
+    app.advance(p, 'decline');
+    app.flow(p);
+    assert.equal(app.link(p).step, 9);
+    assert.doesNotMatch(element('sheetBody').innerHTML, /JH·示例|虚构照片/);
+  }
+});
+
+test('profile and five-answer checks reject missing information', () => {
+  const { app } = harness();
+  assert.equal(app.profileComplete(app.sample), true);
+  assert.equal(Boolean(app.profileComplete({ ...app.sample, city: '' })), false);
+  assert.equal(app.validAnswers(app.sample), true);
+  assert.equal(app.validAnswers({ ...app.sample, q4: '……' }), false);
+  assert.equal(app.validAnswers({ ...app.sample, q4: '' }), false);
+});
