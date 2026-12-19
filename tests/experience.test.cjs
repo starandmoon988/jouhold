@@ -262,7 +262,7 @@ test('report and block from the same menu does not require a separate block acti
 
 test('nine covers are selectable, and new cover choices survive reopening the draft', () => {
   const names = ['湖畔暖阳','海边来信','春日小径','山间小屋','秋日书房','星河入梦','雨后花园','金色原野','雪夜灯火'];
-  const files = ['rain-garden.webp','golden-fields.webp','snow-lights.webp'];
+  const files = ['rain-garden-v2.webp','golden-fields-v2.webp','snow-lights.webp'];
   const { app, element, storage } = harness();
   app.render();
   const screen = () => element('app-shell').innerHTML;
