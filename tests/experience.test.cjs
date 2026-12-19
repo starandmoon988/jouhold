@@ -213,3 +213,49 @@ test('after the notice the first view is the About Me form, without the demo car
   assert.doesNotMatch(body, /先看看，两个人怎么认识|体验匹配与站内信|data-action="demo"/);
   assert.doesNotMatch(html, /进入后可直接试读示例来信/);
 });
+
+test('only opened sample chats can be reported, and a plain block allows later reporting', () => {
+  const { app, element } = harness();
+  const sheet = () => element('sheetBody').innerHTML;
+  app.action('begin');
+  const p = app.people[0];
+  const before = sheet();
+  app.action('reportChat', p.id);
+  assert.equal(sheet(), before);
+  app.action('flow', p.id);
+  assert.match(sheet(), /打开示例文字对话/);
+  app.action('chat', p.id);
+  assert.match(sheet(), /交友请谨慎/);
+  assert.match(sheet(), /拉黑或举报/);
+  app.action('chatSafety', p.id);
+  assert.match(sheet(), /举报并拉黑/);
+  assert.match(sheet(), />拉黑</);
+  app.action('blockChat', p.id);
+  assert.match(sheet(), /已拉黑，补报示例/);
+  app.action('chat', p.id);
+  assert.doesNotMatch(sheet(), /示例对话/);
+  app.action('chatHistory');
+  app.action('reportChat', p.id);
+  assert.match(sheet(), /示例聊天截图/);
+  assert.match(sheet(), /不受理站外纠纷/);
+  assert.doesNotMatch(sheet(), /type="file"/);
+  app.action('reportSample0', p.id);
+  assert.match(sheet(), /已拉黑 · 模拟举报已记录/);
+  assert.match(sheet(), /没有发送真实举报/);
+  app.action('chatHistory');
+  assert.match(sheet(), /已完成模拟举报/);
+  assert.doesNotMatch(sheet(), /补报示例/);
+});
+
+test('report and block from the same menu does not require a separate block action', () => {
+  const { app, element } = harness();
+  app.action('begin');
+  const p = app.people[0];
+  app.action('chat', p.id);
+  app.action('chatSafety', p.id);
+  app.action('reportChat', p.id);
+  app.action('reportSample1', p.id);
+  assert.match(element('sheetBody').innerHTML, /已拉黑 · 模拟举报已记录/);
+  app.action('chat', p.id);
+  assert.match(element('sheetBody').innerHTML, /站内信/);
+});
