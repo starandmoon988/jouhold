@@ -138,3 +138,56 @@ test('profile and five-answer checks reject missing information', () => {
   assert.equal(app.validAnswers({ ...app.sample, q4: '……' }), false);
   assert.equal(app.validAnswers({ ...app.sample, q4: '' }), false);
 });
+
+test('first notice takes five visible seconds and still requires scrolling to the end', () => {
+  assert.match(html, /<progress id="read-progress" max="5"/);
+  const elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, {
+      checked: false, open: false,
+      showModal() { this.open = true; },
+      close() { this.open = false; this.onclose?.(); },
+      reset() {}, focus() {},
+    });
+    return elements.get(id);
+  };
+  let now = 0;
+  const listeners = new Map();
+  const document = {
+    hidden: false, addEventListener(name, fn) { listeners.set(name, fn); },
+  };
+  const S = { config: { USER_TERMS: [], PRIVACY_POLICY: [] } };
+  const begin = source.indexOf('function arrival(){');
+  const end = source.indexOf('async function photo(', begin);
+  assert(begin >= 0 && end > begin);
+  vm.runInNewContext(source.slice(begin, end) + '\narrival()', {
+    $: element, S, document, performance: { now: () => now },
+    setInterval: () => 1, clearInterval() {},
+  });
+  const form = element('enter');
+  const rules = Object.assign(element('rules'), {
+    clientHeight: 100, scrollHeight: 300, scrollTop: 0,
+  });
+  const start = element('start');
+  const refresh = () => listeners.get('visibilitychange')();
+  element('review').onclick();
+  assert.equal(start.disabled, true);
+  assert.equal(start.hidden, true);
+  element('adult').checked = true;
+  element('accept').checked = true;
+  form.onchange();
+  assert.match(element('read-status').textContent, /还需阅读 5 秒/);
+  now = 1000; document.hidden = true; refresh();
+  now = 11000; document.hidden = false; refresh();
+  now = 14999; refresh();
+  assert.match(element('read-status').textContent, /还需阅读 1 秒/);
+  now = 15000; refresh();
+  assert.equal(element('read-progress').value, 5);
+  assert.equal(start.disabled, true);
+  rules.scrollTop = 200; rules.onscroll();
+  assert.equal(start.disabled, false);
+  element('accept').checked = false; form.onchange();
+  assert.equal(start.disabled, true);
+  assert.equal(element('read-progress').value, 0);
+  assert.equal(S.entered, undefined);
+});
