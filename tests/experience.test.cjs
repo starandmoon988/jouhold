@@ -261,8 +261,8 @@ test('report and block from the same menu does not require a separate block acti
 });
 
 test('nine covers are selectable, and new cover choices survive reopening the draft', () => {
-  const names = ['湖畔暖阳','海边来信','春日小径','山间小屋','秋日书房','星河入梦','窗边手账','街角胶片','蓝调夜游'];
-  const files = ['window-journal.svg','street-film.svg','blue-hour.svg'];
+  const names = ['湖畔暖阳','海边来信','春日小径','山间小屋','秋日书房','星河入梦','雨后花园','金色原野','雪夜灯火'];
+  const files = ['rain-garden.webp','golden-fields.webp','snow-lights.webp'];
   const { app, element, storage } = harness();
   app.render();
   const screen = () => element('app-shell').innerHTML;
@@ -277,7 +277,9 @@ test('nine covers are selectable, and new cover choices survive reopening the dr
       const pathName = files[i-6];
       assert(html.includes('.art.t' + i));
       assert(html.includes('url(./art/' + pathName + ')'));
-      assert.match(fs.readFileSync(path.join(root,'art',pathName),'utf8'),/^<svg /);
+      const art = fs.readFileSync(path.join(root,'art',pathName));
+      assert.equal(art.toString('ascii',0,4), 'RIFF');
+      assert.equal(art.toString('ascii',8,12), 'WEBP');
     }
     const reopened = harness(storage);
     reopened.app.resume();
