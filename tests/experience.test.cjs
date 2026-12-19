@@ -259,3 +259,32 @@ test('report and block from the same menu does not require a separate block acti
   app.action('chat', p.id);
   assert.match(element('sheetBody').innerHTML, /站内信/);
 });
+
+test('nine covers are selectable, and new cover choices survive reopening the draft', () => {
+  const names = ['湖畔暖阳','海边来信','春日小径','山间小屋','秋日书房','星河入梦','窗边手账','街角胶片','蓝调夜游'];
+  const files = ['window-journal.svg','street-film.svg','blue-hour.svg'];
+  const { app, element, storage } = harness();
+  app.render();
+  const screen = () => element('app-shell').innerHTML;
+  assert.equal((screen().match(/data-go="theme:[0-8]"/g) || []).length, 9);
+  names.forEach((name, i) => {
+    assert(screen().includes('aria-label="' + name + '"'));
+    app.action('theme', String(i));
+    assert.equal(element('themeName').textContent, name);
+    assert.match(element('cover').innerHTML, new RegExp('class="art t' + i + '"'));
+    assert.equal(element('cover').innerHTML, element('themePreview').innerHTML);
+    if(i>=6){
+      const pathName = files[i-6];
+      assert(html.includes('.art.t' + i));
+      assert(html.includes('url(./art/' + pathName + ')'));
+      assert.match(fs.readFileSync(path.join(root,'art',pathName),'utf8'),/^<svg /);
+    }
+    const reopened = harness(storage);
+    reopened.app.resume();
+    assert.equal(reopened.app.draft.theme,i);
+    reopened.app.render();
+    assert.match(reopened.element('app-shell').innerHTML, new RegExp('aria-pressed="true" data-go="theme:' + i + '"'));
+  });
+  app.action('theme','9');
+  assert.equal(app.draft.theme,8);
+});
