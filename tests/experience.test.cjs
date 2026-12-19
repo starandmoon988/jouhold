@@ -191,3 +191,25 @@ test('first notice takes five visible seconds and still requires scrolling to th
   assert.equal(element('read-progress').value, 0);
   assert.equal(S.entered, undefined);
 });
+
+test('the editor no longer displays draft controls but still saves and restores a draft', () => {
+  const { app, storage, element } = harness();
+  app.render();
+  assert.match(element('app-shell').innerHTML, /关于我/);
+  assert.doesNotMatch(element('app-shell').innerHTML, /未提交的内容在当前标签页自动暂存|清除草稿/);
+  app.input({ name: 'name', value: '未提交的虚构昵称' });
+  app.saveScratch();
+  const reopened = harness(storage);
+  reopened.app.resume();
+  assert.equal(reopened.app.draft.name, '未提交的虚构昵称');
+});
+
+test('after the notice the first view is the About Me form, without the demo card', () => {
+  const { app, element } = harness();
+  app.render();
+  const body = element('app-shell').innerHTML;
+  assert.equal(app.view, 'edit');
+  assert.match(body, /<h2>关于我<\/h2>/);
+  assert.doesNotMatch(body, /先看看，两个人怎么认识|体验匹配与站内信|data-action="demo"/);
+  assert.doesNotMatch(html, /进入后可直接试读示例来信/);
+});
